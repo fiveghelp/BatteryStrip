@@ -14,15 +14,17 @@ Run **BatteryStrip-Setup.exe** and confirm the installation. BatteryStrip appear
 
 ## Choosing devices and setting alerts
 
-Right-click the battery percentages, choose a category, and select a device. The app menus are in Russian.
+BatteryStrip uses Russian when your Windows display language is Russian. For all other display languages, it uses English.
 
-![BatteryStrip menu showing a mouse, headset, and keyboard](docs/images/menu.png)
+Right-click the battery percentages, choose a category, and select a device.
 
-- **Pin to taskbar** (*Закрепить на панели*) keeps that device on the taskbar. You can still see the other devices in the menu. If the pinned device disconnects, a dash appears until it reconnects.
-- **Notify below 10%** (*Уведомлять ниже 10%*) sets the low-battery threshold for that device. Choose a preset or enter a number from 1 to 100. With a threshold of 20%, for example, Windows notifies you the first time the device reports a level below 20%.
-- **Select automatically** (*Выбирать автоматически*) restores automatic selection for that category. Alerts also work for unpinned devices. Windows sends a separate notification when a device reaches 100% after reporting a lower level.
+![BatteryStrip menu showing a mouse, headset, and keyboard](docs/images/menu-en.png)
 
-![Device submenu with options to pin a device and choose its low-battery threshold](docs/images/threshold.png)
+- **Pin to taskbar** keeps that device on the taskbar. You can still see the other devices in the menu. If the pinned device disconnects, a dash appears until it reconnects.
+- **Notify below 10%** sets the low-battery threshold for that device. Choose a preset or enter a number from 1 to 100. With a threshold of 20%, for example, Windows notifies you the first time the device reports a level below 20%.
+- **Select automatically** restores automatic selection for that category. Alerts also work for unpinned devices. Windows sends a separate notification when a device reaches 100% after reporting a lower level.
+
+![Device submenu with options to pin a device and choose its low-battery threshold](docs/images/threshold-en.png)
 
 ## Compatibility
 
@@ -36,7 +38,7 @@ Tested on Windows 11 x64 with a Pulsar mouse, a Logitech PRO X 2 LIGHTSPEED head
 
 Other devices can report their battery level through Windows, standard HID reports, or the Bluetooth LE Battery Service. Support depends on the model, receiver, and firmware. Some devices report only a percentage. For others, Windows provides the last known reading. The device menu shows the source of the reading. If Windows assigns separate IDs to the USB cable connection and the wireless receiver, each connection can have its own settings.
 
-**QK80 MK2 over USB.** Choose **Получить заряд QK80 по USB…** (Read QK80 battery level over USB) and press **Fn + Space** in the window that opens. If you have remapped the keyboard, press the key assigned to **Info**. BatteryStrip keeps this manual reading for up to 15 minutes.
+**QK80 MK2 over USB.** Choose **Read QK80 battery over USB…** and press **Fn + Space** in the window that opens. If you have remapped the keyboard, press the key assigned to **Info**. BatteryStrip keeps this manual reading for up to 15 minutes.
 
 ## Building from source
 

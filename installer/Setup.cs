@@ -9,13 +9,22 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("BatteryStrip Setup")]
 [assembly: AssemblyProduct("BatteryStrip")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal static class Setup
 {
     private const string Exe = "BatteryStrip.exe";
-    private const string Title = "Установка BatteryStrip";
+    private static readonly string Title = Text("BatteryStrip Setup", "Установка BatteryStrip");
     private const string WindowClass = "PeripheralBatteryStrip.Window.1";
+
+    [DllImport("kernel32.dll")]
+    private static extern ushort GetUserDefaultUILanguage();
+
+    private static string Text(string english, string russian)
+    {
+        // The low ten bits of a Windows LANGID identify the primary language.
+        return (GetUserDefaultUILanguage() & 0x3ff) == 0x19 ? russian : english;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string className, string title);
@@ -46,7 +55,7 @@ internal static class Setup
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BatteryStrip.sha256"))
         using (var text = new StreamReader(stream)) expected = text.ReadToEnd().Trim();
         using (var stream = Payload())
-            if (Hash(stream) != expected) throw new InvalidDataException("Нарушена целостность программы в установщике.");
+            if (Hash(stream) != expected) throw new InvalidDataException(Text("The application in this installer failed its integrity check.", "Нарушена целостность программы в установщике."));
         return expected;
     }
 
@@ -59,20 +68,20 @@ internal static class Setup
     private static void CheckOrdinaryPath(string path)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Этот путь перенаправляет в другую папку или файл. Проверьте: " + path);
+            throw new IOException(Text("This path redirects to another folder or file. Check the path: ", "Этот путь перенаправляет в другую папку или файл. Проверьте: ") + path);
     }
 
     private static void StopPrevious(string destination)
     {
-        IntPtr window = FindWindow(WindowClass, "Заряд устройств");
+        IntPtr window = FindWindow(WindowClass, null);
         uint pid;
         if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out pid) == 0) return;
         using (var process = Process.GetProcessById((int)pid))
         {
             if (!SamePath(process.MainModule.FileName, destination))
-                throw new IOException("Сейчас запущена другая копия BatteryStrip. Закройте её через меню панели и запустите установщик ещё раз.");
+                throw new IOException(Text("Another copy of BatteryStrip is running. Close it from its menu and run the installer again.", "Сейчас запущена другая копия BatteryStrip. Закройте её через меню панели и запустите установщик ещё раз."));
             if (!PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero) || !process.WaitForExit(7000))
-                throw new IOException("Закройте BatteryStrip через меню панели и повторите установку.");
+                throw new IOException(Text("Close BatteryStrip from its menu and run the installer again.", "Закройте BatteryStrip через меню панели и повторите установку."));
         }
     }
 
@@ -97,7 +106,7 @@ internal static class Setup
             bool recorded = File.Exists(receipt) && Array.IndexOf(File.ReadAllLines(receipt), previous) >= 0;
             if (previous == hash && recorded) return;
             if (previous != hash && !recorded)
-                throw new IOException("В папке уже есть другая программа. Проверьте файл: " + destination);
+                throw new IOException(Text("This folder already contains another program. Check the file: ", "В папке уже есть другая программа. Проверьте файл: ") + destination);
         }
         string staged = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
         string proof = staged + ".sha256";
@@ -105,7 +114,7 @@ internal static class Setup
         {
             using (var source = Payload())
             using (var file = new FileStream(staged, FileMode.CreateNew, FileAccess.Write)) source.CopyTo(file);
-            if (HashFile(staged) != hash) throw new IOException("Не удалось проверить установленный файл.");
+            if (HashFile(staged) != hash) throw new IOException(Text("The installed file failed its integrity check.", "Не удалось проверить установленный файл."));
             if (closeRunning) StopPrevious(destination);
             // Both hashes remain valid if Windows restarts between these two replacements.
             File.WriteAllLines(proof, new string[] { hash, previous });
@@ -131,7 +140,7 @@ internal static class Setup
             CheckOrdinaryPath(shortcutPath);
             dynamic existing = shell.CreateShortcut(shortcutPath);
             if (!SamePath((string)existing.TargetPath, target) || !String.IsNullOrEmpty((string)existing.Arguments))
-                throw new IOException("В автозагрузке уже есть ярлык другой копии BatteryStrip. Проверьте его: " + shortcutPath);
+                throw new IOException(Text("A startup shortcut for another copy of BatteryStrip already exists. Check the shortcut: ", "В автозагрузке уже есть ярлык другой копии BatteryStrip. Проверьте его: ") + shortcutPath);
         }
         string stagedLink = Path.Combine(startup, "BatteryStrip-" + Guid.NewGuid().ToString("N") + ".lnk");
         try
@@ -141,7 +150,7 @@ internal static class Setup
                 dynamic link = shell.CreateShortcut(stagedLink);
                 link.TargetPath = target;
                 link.WorkingDirectory = folder;
-                link.Description = "Заряд устройств";
+                link.Description = Text("Device battery levels", "Заряд устройств");
                 link.Save();
             }
             WriteApp(folder, hash, true);
@@ -161,13 +170,13 @@ internal static class Setup
             if (verifyOnly) return 0;
             if (args.Length != 0) return 2;
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "BatteryStrip");
-            string prompt = "Установить BatteryStrip и запускать панель при входе в Windows?" + Environment.NewLine +
+            string prompt = Text("Install BatteryStrip and start it when you sign in to Windows?", "Установить BatteryStrip и запускать панель при входе в Windows?") + Environment.NewLine +
                             Environment.NewLine + folder;
             if (MessageBox.Show(prompt, Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return 0;
             bool owner;
             using (var mutex = new Mutex(true, @"Local\BatteryStrip.PerUserSetup", out owner))
             {
-                if (!owner) throw new IOException("Установка уже запущена.");
+                if (!owner) throw new IOException(Text("The installer is already running.", "Установка уже запущена."));
                 Install(folder, hash);
             }
             return 0;

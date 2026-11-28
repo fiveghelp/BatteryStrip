@@ -1,4 +1,7 @@
 #define NOMINMAX
+#ifndef BATTERYSTRIP_LANGUAGE_TEST
+#define BATTERYSTRIP_LANGUAGE_TEST
+#endif
 #include "peripherals.h"
 #include <algorithm>
 #include <cassert>
@@ -90,6 +93,16 @@ bool transfer(HANDLE,bool write,BYTE* p,DWORD n,DWORD& done,DWORD) {
     return true;
 }
 int main() {
+    for (int language : {0,1}) {
+        uiLanguageOverrideForTesting=language;
+        Reading headphones;
+        assert(headphones.status==(language ? L"Нет данных" : L"No data"));
+        const BYTE reply[]={0x64,0,0x8b,0xb1,5};
+        assert(headsetData(true,reply,sizeof(reply),headphones));
+        assert(headphones.name==L"Corsair VOID Elite Wireless" && headphones.percent==11 && headphones.charging);
+        assert(headphones.status==(language ? L"Приёмник Corsair" : L"Corsair receiver"));
+    }
+    uiLanguageOverrideForTesting=-1;
     HIDD_ATTRIBUTES a{sizeof(a)}; HIDP_CAPS caps{}; Readings r{};
     a.VendorID=0x36a7;a.ProductID=0xa882;caps.UsagePage=0xffff;caps.FeatureReportByteLength=65;
     level=7;power=1;otherPeripheral(L"test",a,caps,r);

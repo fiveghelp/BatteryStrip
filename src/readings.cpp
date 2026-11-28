@@ -197,9 +197,9 @@ void mouseLevel(HANDLE h,const HIDP_CAPS &caps,Reading &r,bool wired,bool diag) 
     // This register reports external charging power. At full capacity the cable
     // can remain connected after charging has finished.
     r.percent=percent;r.charging=(power==1 && percent<100);
-    r.status=wired?L"USB · Pulsar":L"Приёмник Pulsar";
-    if(power==1 && percent==100)r.status+=L" · полностью заряжена";
-    else if(power!=0 && power!=1)r.status+=L" · состояние зарядки недоступно";
+    r.status=wired?L"USB · Pulsar":Localize(L"Pulsar receiver",L"Приёмник Pulsar");
+    if(power==1 && percent==100)r.status+=Localize(L" · fully charged",L" · полностью заряжена");
+    else if(power!=0 && power!=1)r.status+=Localize(L" · charging status unavailable",L" · состояние зарядки недоступно");
 }
 
 int standardBattery(HANDLE h, PHIDP_PREPARSED_DATA pp, const HIDP_CAPS &caps, const wchar_t* path=nullptr) {
@@ -274,7 +274,9 @@ DeviceList scanDevices(bool diag) {
             if(keyboard && wcsstr(path,L"&mi_"))r.qkUsb=true;
             if (r.percent<0 || (wired && caps.UsagePage==0xffff && caps.FeatureReportByteLength==65)) {
                 r.name=mouse ? L"Pulsar" : headset ? L"Logitech PRO X 2 LIGHTSPEED" : L"QK80 MK2";
-                r.status=keyboard ? (r.qkUsb? L"USB · нажми на значок клавиатуры":L"Bluetooth · ожидание заряда") : L"Приёмник подключён · нет ответа";
+                if (keyboard) r.status=r.qkUsb ? Localize(L"USB · click the keyboard icon",L"USB · нажми на значок клавиатуры") :
+                    Localize(L"Bluetooth · waiting for battery level",L"Bluetooth · ожидание заряда");
+                else r.status=Localize(L"Receiver connected · no response",L"Приёмник подключён · нет ответа");
                 int level=standardBattery(metadata.h,pp,caps);
                 if (level>=0) {r.percent=level;r.status=L"HID";}
                 else if ((mouse && wcsstr(path,L"&mi_03") && caps.UsagePage>=0xff00) || (headset && caps.UsagePage==0xffa0 && caps.Usage==1)) {
@@ -296,7 +298,7 @@ DeviceList scanDevices(bool diag) {
                         wchar_t product[128]{};
                         std::wstring name=group.name;
                         if (HidD_GetProductString(metadata.h,product,sizeof(product)) && product[0]) name=product;
-                        group.standard[kind]={name,level,false,L"HID · заряд устройства"};
+                        group.standard[kind]={name,level,false,Localize(L"HID · device battery level",L"HID · заряд устройства")};
                     }
                 }
             }
@@ -332,7 +334,8 @@ DeviceList scanDevices(bool diag) {
             if (group.vendor.empty() && kind==group.kind && (group.liveLevel>=0 || group.level>=0)) {
                 const bool live=group.liveLevel>=0;
                 std::wstring name=legacy.name.empty() ? group.name : legacy.name;
-                Reading r{name,live ? group.liveLevel : group.level,false,live ? L"Bluetooth LE" : L"Последнее значение Windows"};
+                Reading r{name,live ? group.liveLevel : group.level,false,live ? L"Bluetooth LE" :
+                    Localize(L"Last reading from Windows",L"Последнее значение Windows")};
                 tiers[live?3:4].push_back({kind,deviceId(kind,id),r});
             } else if (!legacy.name.empty()) {
                 tiers[5].push_back({kind,deviceId(kind,id),legacy});
