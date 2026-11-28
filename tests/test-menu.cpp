@@ -1,4 +1,5 @@
 #define NOMINMAX
+#define BATTERYSTRIP_LANGUAGE_TEST
 #include <windows.h>
 #include <cstdio>
 #include <string>
@@ -8,11 +9,15 @@ static int dialogValue=0;
 static bool dialogCancelled=false;
 static INT_PTR dialogResult=-1;
 static int rejectDialogs=0;
+static bool russian=false;
+static std::wstring lastMessage,lastMessageTitle;
 static BOOL WINAPI finishTestDialog(HWND,INT_PTR result) {
     dialogResult=result;
     return TRUE;
 }
-static int WINAPI noteMessage(HWND,LPCWSTR,LPCWSTR,UINT) {
+static int WINAPI noteMessage(HWND,LPCWSTR text,LPCWSTR title,UINT) {
+    lastMessage=text;
+    lastMessageTitle=title;
     ++rejectDialogs;
     return IDOK;
 }
@@ -37,11 +42,22 @@ static INT_PTR WINAPI hiddenThresholdDialog(HINSTANCE h,LPCWSTR resource,HWND pa
     wchar_t label[128]{};
     GetDlgItemTextW(dialog,IDC_THRESHOLD_DEVICE,label,128);
     require(ok && initial==action.percent && action.label==label,"dialog initialization");
+    GetWindowTextW(dialog,label,128);
+    require(std::wstring(label)==(russian?L"Уведомление о низком заряде":L"Low battery notification"),"dialog title language");
+    GetDlgItemTextW(dialog,IDC_THRESHOLD_PROMPT,label,128);
+    require(std::wstring(label)==(russian?L"Уведомить, когда заряд ниже":L"Notify when battery drops below"),"dialog prompt language");
+    GetDlgItemTextW(dialog,IDOK,label,128);
+    require(std::wstring(label)==(russian?L"Сохранить":L"Save"),"save button language");
+    GetDlgItemTextW(dialog,IDCANCEL,label,128);
+    require(std::wstring(label)==(russian?L"Отмена":L"Cancel"),"cancel button language");
     dialogResult=-1;
     if (!dialogCancelled) {
         SetDlgItemInt(dialog,IDC_THRESHOLD_VALUE,0,FALSE);
         SendMessageW(dialog,WM_COMMAND,IDOK,0);
         require(dialogResult==-1 && rejectDialogs==1,"invalid custom threshold rejected");
+        require(lastMessageTitle==(russian?L"Порог уведомления":L"Notification threshold") &&
+                lastMessage==(russian?L"Введи целое число от 1 до 100.":L"Enter a whole number from 1 to 100."),
+                "invalid value message language");
         SetDlgItemInt(dialog,IDC_THRESHOLD_VALUE,dialogValue,FALSE);
     }
     SendMessageW(dialog,WM_COMMAND,dialogCancelled?IDCANCEL:IDOK,0);
@@ -87,9 +103,18 @@ struct TestMenu {
 static bool checked(HMENU m,int pos) {
     return (GetMenuState(m,pos,MF_BYPOSITION)&MF_CHECKED)!=0;
 }
+static std::wstring itemText(HMENU menu,int position) {
+    wchar_t text[180]{};
+    GetMenuStringW(menu,position,text,180,MF_BYPOSITION);
+    return text;
+}
 
-static void run() {
-    const std::wstring a=L"test/alpha",b=L"test/beta";
+static void run(bool testRussian) {
+    russian=testRussian;
+    uiLanguageOverrideForTesting=russian ? 1 : 0;
+    dialogCancelled=false;rejectDialogs=0;alertChecks=0;
+    const std::wstring a=russian?L"ru/alpha":L"en/alpha",b=russian?L"ru/beta":L"en/beta";
+    const wchar_t* customLabel=russian?L"Свой порог…":L"Custom threshold…";
     const DeviceSample first{0,a,{L"E & Co",88,false,L"USB"}};
     const DeviceSample second{0,b,{L"E & Co",18,true,L"Bluetooth"}};
     devices={first,second,{2,L"k",{L"Keyboard",70,false,L"USB"}}};
@@ -98,6 +123,20 @@ static void run() {
     require(current[0].percent==88 && current[2].percent==70,"automatic initial device");
     {
         TestMenu m;
+        require(itemText(m.handle,0).find(russian?L"Мышь":L"Mouse")==0 &&
+                itemText(m.handle,1).find(russian?L"Наушники":L"Headphones")==0 &&
+                itemText(m.handle,2).find(russian?L"Клавиатура":L"Keyboard")==0,"category headings language");
+        require(itemText(m.mice(),0)==(russian?L"Выбирать автоматически":L"Select automatically"),"automatic action language");
+        require(itemText(GetSubMenu(m.mice(),3),0)==(russian?L"Bluetooth · идёт зарядка":L"Bluetooth · charging"),
+                "charging label language");
+        require(itemText(GetSubMenu(m.mice(),3),2)==(russian?L"Закрепить на панели":L"Pin to taskbar"),"pin action language");
+        require(itemText(GetSubMenu(m.mice(),3),3)==(russian?L"Уведомлять ниже 10%":L"Notify below 10%"),"threshold label language");
+        require(itemText(GetSubMenu(m.handle,1),2)==(russian?L"Нет устройств":L"No devices"),"empty category language");
+        require(itemText(m.handle,4)==(russian?L"Получить заряд QK80 по USB…":L"Read QK80 battery over USB…") &&
+                itemText(m.handle,5)==(russian?L"Обновить заряд":L"Refresh battery levels") &&
+                itemText(m.handle,6)==(russian?L"Выход":L"Exit"),"menu commands language");
+        updateTip();
+        require(std::wstring(tray.szTip).find(russian?L"Мышь  88%":L"Mouse  88%")==0,"tooltip language");
         require(GetMenuItemCount(m.mice())==4 && checked(m.mice(),0),"automatic selection");
         auto pinFirst=m.pin(2),pinSecond=m.pin(3);
         require(pinFirst.id==a && pinSecond.id==b && pinFirst.label!=pinSecond.label,"same-model identities");
@@ -117,14 +156,14 @@ static void run() {
     }
     {
         TestMenu m;
-        auto custom=m.threshold(3,L"Свой порог…");
+        auto custom=m.threshold(3,customLabel);
         require(custom.percent==20,"custom starts from saved threshold");
         dialogValue=37; applyMenuAction(custom);
         require(lowThreshold(b)==37 && lowThreshold(a)==5 && alertChecks==3,"custom threshold saved");
     }
     {
         TestMenu m;
-        dialogCancelled=true;applyMenuAction(m.threshold(3,L"Свой порог…"));
+        dialogCancelled=true;applyMenuAction(m.threshold(3,customLabel));
         require(lowThreshold(b)==37 && alertChecks==3,"cancel preserves threshold");
     }
     devices.erase(devices.begin()+1);
@@ -133,7 +172,9 @@ static void run() {
     {
         TestMenu m;
         require(GetMenuItemCount(m.mice())==4 && checked(m.mice(),3),"offline menu row");
-        require(m.threshold(3,L"Свой порог…").percent==37,"offline threshold");
+        require(m.threshold(3,customLabel).percent==37,"offline threshold");
+        require(itemText(m.mice(),3).find(russian?L"Отключено":L"Disconnected")!=std::wstring::npos &&
+                itemText(GetSubMenu(m.mice(),3),2)==(russian?L"Открепить":L"Unpin"),"offline pin language");
     }
     devices.insert(devices.begin(),second);
     chooseDevices();
@@ -145,6 +186,17 @@ static void run() {
         require(lowThreshold(b)==37 && lowThreshold(a)==5 && current[2].percent==70,"other settings preserved");
     }
     require(rejectDialogs==1,"unexpected messages");
+    devices.clear();
+    const auto saved=russian?L"MCHOSE mouse · 0ABF":L"Мышь MCHOSE · 0ABF";
+    const auto translated=russian?L"Мышь MCHOSE · 0ABF":L"MCHOSE mouse · 0ABF";
+    require(setPinnedDevice(0,a,saved),"pin from previous UI language");
+    chooseDevices();
+    TestMenu offline;
+    require(current[0].name==translated && itemText(offline.mice(),2).find(translated)==0,"offline pin label language");
+    require(pinnedDevice(0)==a && pinnedLabel(0)==saved,"pin identity preserved");
+    require(DeviceLabelInLanguage(L"Мышь MCHOSE Ultra",false)==L"Мышь MCHOSE Ultra" &&
+            DeviceLabelInLanguage(L"Мышь MCHOSE · 0XBF",false)==L"Мышь MCHOSE · 0XBF","reported names preserved");
+    require(setPinnedDevice(0,L"",L""),"clear test pin");
 }
 int main() {
     std::wstring path=L"Software\\BatteryStripMenuTest-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
@@ -153,11 +205,11 @@ int main() {
         nullptr,&isolated,&disposition)!=ERROR_SUCCESS || disposition!=REG_CREATED_NEW_KEY) return 2;
     int code=3;
     if (RegOverridePredefKey(HKEY_CURRENT_USER,isolated)==ERROR_SUCCESS) {
-        try {run();code=0;} catch(const std::exception& e) {fprintf(stderr,"%s\n",e.what());code=1;}
+        try {run(false);run(true);code=0;} catch(const std::exception& e) {fprintf(stderr,"%s\n",e.what());code=1;}
         RegOverridePredefKey(HKEY_CURRENT_USER,nullptr);
     }
     RegCloseKey(isolated);
     if (RegDeleteTreeW(HKEY_CURRENT_USER,path.c_str())!=ERROR_SUCCESS) return 4;
-    if (!code) puts("Native menu, pin/reconnect/auto, independent presets and custom threshold dialog passed.");
+    if (!code) puts("English and Russian native menu, pin/reconnect/auto, alert presets and threshold dialog passed.");
     return code;
 }
