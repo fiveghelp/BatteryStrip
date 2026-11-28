@@ -18,7 +18,11 @@ constexpr wchar_t appId[]=L"BatteryStrip.Peripherals";
 constexpr wchar_t stateKey[]=L"Software\\BatteryStrip\\LowBattery";
 constexpr wchar_t deviceStateKey[]=L"Software\\BatteryStrip\\DeviceAlerts";
 constexpr GUID toastClsid{0x870ad463,0x6ed1,0x49e3,{0xb3,0x51,0x5a,0xb2,0xb8,0x36,0x23,0xc5}};
-const wchar_t* categories[]={L"Мышь",L"Наушники",L"Клавиатура"};
+const wchar_t* categoryLabel(int kind) {
+    static constexpr const wchar_t* english[]={L"Mouse",L"Headphones",L"Keyboard"};
+    static constexpr const wchar_t* russian[]={L"Мышь",L"Наушники",L"Клавиатура"};
+    return Localize(english[kind],russian[kind]);
+}
 bool registered=false;
 HRESULT diagnosticResult=E_FAIL;
 
@@ -93,7 +97,9 @@ bool notify(const std::wstring& title,const std::wstring& body,const std::wstrin
 }
 
 int checkNotificationCenter(){
-    return notify(L"Проверка уведомлений",L"BatteryStrip подключён к центру уведомлений Windows.",std::to_wstring(GetTickCount64()),true)?0:diagnosticResult;
+    return notify(Localize(L"Notification test",L"Проверка уведомлений"),
+                  Localize(L"BatteryStrip can send notifications to Windows Notification Center.",L"BatteryStrip подключён к центру уведомлений Windows."),
+                  std::to_wstring(GetTickCount64()),true)?0:diagnosticResult;
 }
 namespace {
 std::wstring alertTag(const std::wstring& id,bool low){
@@ -118,15 +124,28 @@ void checkBatteryLevels(const DeviceList &devices){
         auto error=RegGetValueW(HKEY_CURRENT_USER,deviceStateKey,key.c_str(),RRF_RT_REG_DWORD,nullptr,&sent,&n);
         bool migrate=false;
         if(error==ERROR_FILE_NOT_FOUND || error==ERROR_PATH_NOT_FOUND){
-            n=sizeof(sent);
-            migrate=RegGetValueW(HKEY_CURRENT_USER,stateKey,legacyKey.c_str(),RRF_RT_REG_DWORD,nullptr,&sent,&n)==ERROR_SUCCESS;
+            auto loadLegacy=[&](){
+                n=sizeof(sent);
+                return RegGetValueW(HKEY_CURRENT_USER,stateKey,legacyKey.c_str(),RRF_RT_REG_DWORD,nullptr,&sent,&n)==ERROR_SUCCESS;
+            };
+            migrate=loadLegacy();
+            if (!migrate) {
+                auto alternate=DeviceLabelInLanguage(d.name,!UsesRussian());
+                if (alternate!=d.name) {
+                    legacyKey=std::to_wstring(i)+L" "+alternate;
+                    migrate=loadLegacy();
+                }
+            }
         }
         auto state=chargeTransition(sent,d.percent,lowThreshold(id));
         if(state.alert!=ChargeAlert::none){
             bool low=state.alert==ChargeAlert::low;
-            std::wstring name=d.name.empty()?categories[i]:d.name;
-            auto title=std::wstring(low?L"Низкий заряд · ":L"Полный заряд · ")+categories[i];
-            auto body=low?name+L" — осталось "+std::to_wstring(d.percent)+L"%.":name+L" — аккумулятор заряжен на 100%.";
+            const auto category=categoryLabel(i);
+            std::wstring name=d.name.empty()?category:d.name;
+            auto title=std::wstring(low?Localize(L"Low battery · ",L"Низкий заряд · "):
+                                        Localize(L"Fully charged · ",L"Полный заряд · "))+category;
+            auto body=low?name+Localize(L" · ",L" — осталось ")+std::to_wstring(d.percent)+Localize(L"% remaining.",L"%."):
+                          name+Localize(L" · battery at 100%.",L" — аккумулятор заряжен на 100%.");
             if(!notify(title,body,alertTag(key,low)))continue;
         }
         if(sent==state.flags && !migrate)continue;

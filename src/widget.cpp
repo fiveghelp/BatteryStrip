@@ -10,6 +10,7 @@
 #include <map>
 #include "readings.h"
 #include "settings.h"
+#include "language.h"
 #include "tray_resources.h"
 #include <roapi.h>
 #include "qk_info.h"
@@ -22,7 +23,13 @@ constexpr wchar_t className[]=L"PeripheralBatteryStrip.Window.1";
 constexpr wchar_t dockClass[]=L"BatteryStrip.Taskbar.Readings";
 constexpr int width=208,height=32,cell=69;
 constexpr UINT trayEvent=WM_APP+1, ready=WM_APP+2, reveal=WM_APP+3;
-const wchar_t* kinds[]={L"Мышь",L"Наушники",L"Клавиатура"};
+const wchar_t* categoryName(int kind) {
+    if(kind==0)return Localize(L"Mouse",L"Мышь");
+    if(kind==1)return Localize(L"Headphones",L"Наушники");
+    return Localize(L"Keyboard",L"Клавиатура");
+}
+const wchar_t* windowTitle() {return Localize(L"Device batteries",L"Заряд устройств");}
+const wchar_t* pinnedOffline() {return Localize(L"Pinned · device disconnected",L"Закреплено · устройство отключено");}
 HWND window, dock;
 bool iconAdded=false, light=false;
 NOTIFYICONDATAW tray{};
@@ -137,7 +144,7 @@ void place(){
     }
     if(dock && GetParent(dock)!=shell)DestroyWindow(dock);
     if(!dock){
-        dock=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE,dockClass,L"Заряд устройств",WS_CHILD,
+        dock=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE,dockClass,windowTitle(),WS_CHILD,
                              x,y,px(width),px(height),shell,nullptr,GetModuleHandleW(nullptr),nullptr);
         repaint=true;
     }
@@ -173,14 +180,14 @@ void chooseDevices() {
         }
         if (chosen) current[kind]=chosen->reading;
         else if (!pin.empty()) {
-            current[kind].name=pinnedLabel(kind);
-            current[kind].status=L"Закреплено · устройство отключено";
+            current[kind].name=DeviceLabelInLanguage(pinnedLabel(kind),UsesRussian());
+            current[kind].status=pinnedOffline();
         }
     }
 }
 void updateTip() {
     std::wstring tip;
-    for(int i=0;i<3;i++) tip+=std::wstring(kinds[i])+L"  "+level(current[i])+(i<2?L"\n":L"");
+    for(int i=0;i<3;i++) tip+=std::wstring(categoryName(i))+L"  "+level(current[i])+(i<2?L"\n":L"");
     wcsncpy_s(tray.szTip,tip.c_str(),_TRUNCATE);
     if(iconAdded)Shell_NotifyIconW(NIM_MODIFY,&tray);
 }
@@ -205,7 +212,7 @@ std::wstring menuText(const std::wstring& raw) {
     return text;
 }
 std::wstring displayName(const DeviceSample& d) {
-    std::wstring name=d.reading.name.empty() ? kinds[d.kind] : d.reading.name;
+    std::wstring name=d.reading.name.empty() ? categoryName(d.kind) : d.reading.name;
     if (std::any_of(devices.begin(),devices.end(),[&](const DeviceSample& other){
             return other.kind==d.kind && other.id!=d.id && other.reading.name==d.reading.name;})) {
         unsigned hash=2166136261u;
@@ -224,14 +231,14 @@ void addDeviceMenu(HMENU category,std::vector<MenuAction>& actions,const DeviceS
                    const std::wstring& name,bool pinned,bool offline=false) {
     HMENU device=CreatePopupMenu();
     auto status=d.reading.status;
-    if (d.reading.charging) status+=L" · идёт зарядка";
-    if (d.reading.qkUsb) status+=L" · состояние зарядки недоступно";
+    if (d.reading.charging) status+=Localize(L" · charging",L" · идёт зарядка");
+    if (d.reading.qkUsb) status+=Localize(L" · charging state unavailable",L" · состояние зарядки недоступно");
     AppendMenuW(device,MF_STRING|MF_GRAYED,0,menuText(status).c_str());
     AppendMenuW(device,MF_SEPARATOR,0,nullptr);
     if (pinned) {
-        actionItem(device,actions,{ActionType::pin,d.kind,L"",L"",0},L"Открепить");
+        actionItem(device,actions,{ActionType::pin,d.kind,L"",L"",0},Localize(L"Unpin",L"Открепить"));
     } else {
-        actionItem(device,actions,{ActionType::pin,d.kind,d.id,name,0},L"Закрепить на панели");
+        actionItem(device,actions,{ActionType::pin,d.kind,d.id,name,0},Localize(L"Pin to taskbar",L"Закрепить на панели"));
     }
     const int threshold=lowThreshold(d.id);
     HMENU thresholds=CreatePopupMenu();
@@ -240,10 +247,10 @@ void addDeviceMenu(HMENU category,std::vector<MenuAction>& actions,const DeviceS
         actionItem(thresholds,actions,{ActionType::threshold,d.kind,d.id,name,pct},std::to_wstring(pct)+L"%",threshold==pct);
     AppendMenuW(thresholds,MF_SEPARATOR,0,nullptr);
     bool custom=std::find(std::begin(presets),std::end(presets),threshold)==std::end(presets);
-    actionItem(thresholds,actions,{ActionType::custom,d.kind,d.id,name,threshold},L"Свой порог…",custom);
-    auto caption=L"Уведомлять ниже "+std::to_wstring(threshold)+L"%";
+    actionItem(thresholds,actions,{ActionType::custom,d.kind,d.id,name,threshold},Localize(L"Custom threshold…",L"Свой порог…"),custom);
+    auto caption=Localize(L"Notify below ",L"Уведомлять ниже ")+std::to_wstring(threshold)+L"%";
     AppendMenuW(device,MF_POPUP,(UINT_PTR)thresholds,caption.c_str());
-    auto row=menuText(name)+L"   "+(offline ? L"Отключено" : level(d.reading));
+    auto row=menuText(name)+L"   "+(offline ? Localize(L"Disconnected",L"Отключено") : level(d.reading));
     AppendMenuW(category,MF_POPUP|(pinned?MF_CHECKED:0),(UINT_PTR)device,row.c_str());
 }
 HMENU buildMenu(std::vector<MenuAction>& actions) {
@@ -251,7 +258,7 @@ HMENU buildMenu(std::vector<MenuAction>& actions) {
     for (int i=0;i<3;++i) {
         HMENU category=CreatePopupMenu();
         const auto pin=pinnedDevice(i);
-        actionItem(category,actions,{ActionType::pin,i,L"",L"",0},L"Выбирать автоматически",pin.empty());
+        actionItem(category,actions,{ActionType::pin,i,L"",L"",0},Localize(L"Select automatically",L"Выбирать автоматически"),pin.empty());
         AppendMenuW(category,MF_SEPARATOR,0,nullptr);
         bool present=false, pinPresent=false;
         for (const auto& d:devices) {
@@ -261,26 +268,30 @@ HMENU buildMenu(std::vector<MenuAction>& actions) {
             addDeviceMenu(category,actions,d,displayName(d),d.id==pin);
         }
         if (!pin.empty() && !pinPresent) {
-            auto name=pinnedLabel(i);
-            if (name.empty()) name=kinds[i];
-            DeviceSample offline{i,pin,{name,-1,false,L"Закреплено · устройство отключено"}};
+            auto name=DeviceLabelInLanguage(pinnedLabel(i),UsesRussian());
+            if (name.empty()) name=categoryName(i);
+            DeviceSample offline{i,pin,{name,-1,false,pinnedOffline()}};
             addDeviceMenu(category,actions,offline,name,true,true);
         } else if (!present) {
-            AppendMenuW(category,MF_GRAYED,0,loaded?L"Нет устройств":L"Поиск устройств…");
+            AppendMenuW(category,MF_GRAYED,0,loaded?Localize(L"No devices",L"Нет устройств"):Localize(L"Searching for devices…",L"Поиск устройств…"));
         }
         const auto& r=current[i];
-        auto row=std::wstring(kinds[i])+L"   "+level(r)+(r.name.empty()?L"":L"   ·   "+menuText(r.name));
+        auto row=std::wstring(categoryName(i))+L"   "+level(r)+(r.name.empty()?L"":L"   ·   "+menuText(r.name));
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)category,row.c_str());
     }
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(menu,MF_STRING,5,L"Получить заряд QK80 по USB…");
-    AppendMenuW(menu,MF_STRING|(busy?MF_GRAYED:0),1,L"Обновить заряд");
-    AppendMenuW(menu,MF_STRING,4,L"Выход");
+    AppendMenuW(menu,MF_STRING,5,Localize(L"Read QK80 battery over USB…",L"Получить заряд QK80 по USB…"));
+    AppendMenuW(menu,MF_STRING|(busy?MF_GRAYED:0),1,Localize(L"Refresh battery levels",L"Обновить заряд"));
+    AppendMenuW(menu,MF_STRING,4,Localize(L"Exit",L"Выход"));
     return menu;
 }
 INT_PTR CALLBACK thresholdDialog(HWND dlg,UINT msg,WPARAM w,LPARAM l) {
     if (msg==WM_INITDIALOG) {
         auto& action=*reinterpret_cast<const MenuAction*>(l);
+        SetWindowTextW(dlg,Localize(L"Low battery notification",L"Уведомление о низком заряде"));
+        SetDlgItemTextW(dlg,IDC_THRESHOLD_PROMPT,Localize(L"Notify when battery drops below",L"Уведомить, когда заряд ниже"));
+        SetDlgItemTextW(dlg,IDOK,Localize(L"Save",L"Сохранить"));
+        SetDlgItemTextW(dlg,IDCANCEL,Localize(L"Cancel",L"Отмена"));
         SetDlgItemTextW(dlg,IDC_THRESHOLD_DEVICE,action.label.c_str());
         SetDlgItemInt(dlg,IDC_THRESHOLD_VALUE,action.percent,FALSE);
         SendDlgItemMessageW(dlg,IDC_THRESHOLD_VALUE,EM_SETLIMITTEXT,3,0);
@@ -291,7 +302,7 @@ INT_PTR CALLBACK thresholdDialog(HWND dlg,UINT msg,WPARAM w,LPARAM l) {
         BOOL parsed=FALSE;UINT value=GetDlgItemInt(dlg,IDC_THRESHOLD_VALUE,&parsed,FALSE);
         if (parsed && value>=1 && value<=100) EndDialog(dlg,value);
         else {
-            MessageBoxW(dlg,L"Введи целое число от 1 до 100.",L"Порог уведомления",MB_OK|MB_ICONINFORMATION);
+            MessageBoxW(dlg,Localize(L"Enter a whole number from 1 to 100.",L"Введи целое число от 1 до 100."),Localize(L"Notification threshold",L"Порог уведомления"),MB_OK|MB_ICONINFORMATION);
             SetFocus(GetDlgItem(dlg,IDC_THRESHOLD_VALUE));
         }
         return TRUE;
@@ -313,7 +324,7 @@ void applyMenuAction(const MenuAction& action) {
         saved=value>0 && setLowThreshold(action.id,value);
         if (saved) checkBatteryLevels(devices);
     }
-    if (!saved) MessageBoxW(window,L"Не удалось сохранить настройку.",L"Заряд устройств",MB_OK|MB_ICONERROR);
+    if (!saved) MessageBoxW(window,Localize(L"Unable to save this setting.",L"Не удалось сохранить настройку."),windowTitle(),MB_OK|MB_ICONERROR);
     chooseDevices();updateTip();renderDock();
 }
 void showMenu(POINT where) {
@@ -359,7 +370,7 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         auto id=qkUsbDeviceId(reinterpret_cast<const wchar_t*>(l));
         if(id.empty())return 0;
         SYSTEMTIME t;GetLocalTime(&t);wchar_t stamp[100];
-        swprintf_s(stamp,L"USB · последнее чтение в %02u:%02u · Fn + Пробел",t.wHour,t.wMinute);
+        swprintf_s(stamp,Localize(L"USB · last read at %02u:%02u · Fn + Space",L"USB · последнее чтение в %02u:%02u · Fn + Пробел"),t.wHour,t.wMinute);
         Reading sample{L"QK80 MK2",percent,false,stamp,true};
         usbSamples[id]={sample,GetTickCount64()};
         auto entry=std::find_if(devices.begin(),devices.end(),[&](const auto& d){return d.id==id;});
@@ -418,11 +429,11 @@ int WINAPI wWinMain(HINSTANCE app,HINSTANCE,PWSTR args,int) {
     RegisterClassW(&cls);
     WNDCLASSW child=cls;child.lpszClassName=dockClass;child.lpfnWndProc=dockProc;
     RegisterClassW(&child);
-    window=CreateWindowExW(WS_EX_TOOLWINDOW,className,L"Заряд устройств",WS_POPUP,0,0,width,height,nullptr,nullptr,app,nullptr);
+    window=CreateWindowExW(WS_EX_TOOLWINDOW,className,windowTitle(),WS_POPUP,0,0,width,height,nullptr,nullptr,app,nullptr);
     if(!window)return 1;
     HDC dc=GetDC(window);scale=GetDeviceCaps(dc,LOGPIXELSX)/96.f;ReleaseDC(window,dc);
     tray.cbSize=sizeof(tray);tray.hWnd=window;tray.uID=1;tray.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;
-    tray.hIcon=cls.hIcon;tray.uCallbackMessage=trayEvent;wcscpy_s(tray.szTip,L"Заряд устройств");
+    tray.hIcon=cls.hIcon;tray.uCallbackMessage=trayEvent;wcscpy_s(tray.szTip,windowTitle());
     shellRestart=RegisterWindowMessageW(L"TaskbarCreated");
     place();SetTimer(window,2,1200,nullptr);
     refresh();SetTimer(window,1,60000,nullptr);

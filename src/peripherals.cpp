@@ -56,7 +56,7 @@ void wlMouse(const wchar_t* path, USHORT pid, Reading& value) {
         USHORT paired=USHORT(reply[11]<<8 | reply[12]);
         for (const auto& model : wlModels) if (paired==model.wired) {name=model.name;break;}
     }
-    value={name,level,charging,wired ? L"USB · WLmouse" : L"Приёмник WLmouse"};
+    value={name,level,charging,wired ? L"USB · WLmouse" : Localize(L"WLmouse receiver",L"Приёмник WLmouse")};
 }
 
 struct RazerModel {
@@ -146,7 +146,7 @@ void compxMouse(const wchar_t* path, const HIDD_ATTRIBUTES& a, const HIDP_CAPS& 
             unsigned sum=0;
             for (int i=0;i<=16;++i) sum+=p[i];
             if (BYTE(sum)!=0x55 || std::equal(p,p+17,query.begin())) return 0;
-            value={model.name,p[6],p[7]==1 && p[6]<100,model.wired ? L"USB · CompX" : L"Приёмник CompX"};
+            value={model.name,p[6],p[7]==1 && p[6]<100,model.wired ? L"USB · CompX" : Localize(L"CompX receiver",L"Приёмник CompX")};
             return 1;
         });
         return;
@@ -178,8 +178,8 @@ void mchoseMouse(const wchar_t* path, const HIDD_ATTRIBUTES& a, const HIDP_CAPS&
             USHORT vid=USHORT(reply[2] | reply[3]<<8);
             USHORT model=USHORT(reply[4] | reply[5]<<8);
             if ((vid!=0x5253 && vid!=0x3837) || !model || (wired && model!=0x31) || reply[11]>100 || reply[12]>1) continue;
-            const wchar_t* name=a7 ? L"MCHOSE A7 V2" : model==0x31 ? L"MCHOSE M7 Ultra" : L"Мышь MCHOSE";
-            value={name,reply[11],reply[12]==1,wired ? L"USB · MCHOSE" : L"Приёмник MCHOSE"};
+            const wchar_t* name=a7 ? L"MCHOSE A7 V2" : model==0x31 ? L"MCHOSE M7 Ultra" : Localize(L"MCHOSE mouse",L"Мышь MCHOSE");
+            value={name,reply[11],reply[12]==1,wired ? L"USB · MCHOSE" : Localize(L"MCHOSE receiver",L"Приёмник MCHOSE")};
             return;
         }
     }
@@ -198,7 +198,7 @@ void attackSharkMouse(const wchar_t* path, const HIDD_ATTRIBUTES& a, const HIDP_
         if (now>=end || !transfer(io.h,false,frame.data(),DWORD(frame.size()),n,DWORD(end-now))) return;
         if (n<5 || frame[0]!=3 || frame[1]!=0x10 || frame[2]!=0x40 ||
             (frame[3]!=1 && frame[3]!=3) || frame[4]<1 || frame[4]>10) continue;
-        value={L"Attack Shark R1 / X6",frame[4]*10,frame[3]==3,L"Приёмник · шаг 10%"};
+        value={L"Attack Shark R1 / X6",frame[4]*10,frame[3]==3,Localize(L"Receiver · 10% increments",L"Приёмник · шаг 10%")};
         return;
     }
 }
@@ -226,7 +226,7 @@ void evisionKeyboard(const wchar_t* path,const HIDD_ATTRIBUTES& a,const HIDP_CAP
     query[4]=(found==std::begin(names)) ? 0 : 6;
     exchange(io.h,query,caps.InputReportByteLength,[&](const BYTE* p,DWORD n) {
         if (n<10 || !std::equal(p,p+4,query.begin()) || p[5] || p[6] || p[8]>100 || p[9]>2) return 0;
-        value={*found,p[8],p[9]!=0,wired ? L"USB · Evision" : L"Приёмник Evision"};
+        value={*found,p[8],p[9]!=0,wired ? L"USB · Evision" : Localize(L"Evision receiver",L"Приёмник Evision")};
         return 1;
     },2500);
 }
@@ -236,7 +236,8 @@ void semicoKeyboard(const wchar_t* path,const HIDD_ATTRIBUTES& a,const HIDP_CAPS
         caps.UsagePage!=0xff02 || caps.Usage!=2 || !wcsstr(path,L"&mi_00") ||
         caps.OutputReportByteLength!=65 || caps.InputReportByteLength!=65) return;
     const bool receiver=a.ProductID==0x8fff;
-    if (value.percent>=0 && (receiver || value.status!=L"Приёмник Semico · только процент")) return;
+    const auto receiverStatus=Localize(L"Semico receiver · battery level only",L"Приёмник Semico · только процент");
+    if (value.percent>=0 && (receiver || value.status!=receiverStatus)) return;
     HidHandle io(path,FILE_FLAG_OVERLAPPED);
     if (io.h==INVALID_HANDLE_VALUE) return;
     std::vector<BYTE> query(65);
@@ -246,9 +247,9 @@ void semicoKeyboard(const wchar_t* path,const HIDD_ATTRIBUTES& a,const HIDP_CAPS
         if (n<8 || !std::equal(std::begin(header),std::end(header),p)) return 0;
         if (!p[7]) return -1;
         if (p[7]>3 || p[6]>100) return 0;
-        const wchar_t* name=receiver ? L"Клавиатура Attack Shark / AJAZZ" :
+        const wchar_t* name=receiver ? Localize(L"Attack Shark / AJAZZ keyboard",L"Клавиатура Attack Shark / AJAZZ") :
             a.ProductID==0xa034 ? L"Attack Shark X98" : L"AJAZZ AK820 Max Plus";
-        value={name,p[6],false,receiver ? L"Приёмник Semico · только процент" : L"USB · только процент"};
+        value={name,p[6],false,receiver ? receiverStatus : Localize(L"USB · battery level only",L"USB · только процент")};
         return 1;
     });
 }
@@ -284,7 +285,7 @@ void mchoseHeadset(const wchar_t* path,const HIDD_ATTRIBUTES& a,const HIDP_CAPS&
             }
             if (asleep) return -1;
             if (level>100) return 0;
-            value={x9 ? L"MCHOSE X9" : L"MCHOSE V9 Turbo+",level,charging,L"Гарнитура MCHOSE"};
+            value={x9 ? L"MCHOSE X9" : L"MCHOSE V9 Turbo+",level,charging,Localize(L"MCHOSE headset",L"Гарнитура MCHOSE")};
             return 1;
         });
         if (valid || asleep) return;
@@ -316,7 +317,7 @@ void mercuryHeadset(const wchar_t* path,const HIDD_ATTRIBUTES& a,const HIDP_CAPS
         if (i==1 && !std::equal(std::begin(layout),std::end(layout),reply.begin())) return;
         if (i==2 && reply[0]==0xaa && reply[1]==3 && reply[2]==4 && reply[3]<=100 &&
             !reply[4] && !reply[5] && !reply[6])
-            value={L"ATK Mercury I / M1",reply[3],false,L"Приёмник ATK · только процент"};
+            value={L"ATK Mercury I / M1",reply[3],false,Localize(L"ATK receiver · battery level only",L"Приёмник ATK · только процент")};
     }
 }
 
@@ -392,8 +393,9 @@ struct LogitechDevice {
         if (data[0]>100) return;
         bool charging=data[2]==1 || data[2]==2 || (!unified && data[2]==4);
         std::wstring product=name(deviceName);
-        if (product.empty()) product=kind==0 ? L"Мышь Logitech" : L"Клавиатура Logitech";
-        values[kind]={product,data[0],charging,L"Приёмник Logitech · HID++"};
+        if (product.empty()) product=kind==0 ? Localize(L"Logitech mouse",L"Мышь Logitech") :
+                                              Localize(L"Logitech keyboard",L"Клавиатура Logitech");
+        values[kind]={product,data[0],charging,Localize(L"Logitech receiver · HID++",L"Приёмник Logitech · HID++")};
     }
 };
 
@@ -402,10 +404,10 @@ bool headsetData(bool corsair, const BYTE* p, DWORD size, Reading& reading) {
         if (size<5 || p[0]!=0x64 || p[1]!=0 || p[3]!=0xb1 ||
             (p[4]!=1 && p[4]!=2 && p[4]!=4 && p[4]!=5) || (p[2]&0x7f)>100) return false;
         int level=p[2]&0x7f;
-        reading={L"Corsair VOID Elite Wireless",level,(p[4]==4 || p[4]==5) && level<100,L"Приёмник Corsair"};
+        reading={L"Corsair VOID Elite Wireless",level,(p[4]==4 || p[4]==5) && level<100,Localize(L"Corsair receiver",L"Приёмник Corsair")};
     } else {
         if (size<7 || p[0]!=0x51 || p[1]!=2 || p[2]>100) return false;
-        reading={L"HyperX Cloud Alpha 2",p[2],bool(p[6]&0x80),L"Станция HyperX"};
+        reading={L"HyperX Cloud Alpha 2",p[2],bool(p[6]&0x80),Localize(L"HyperX base station",L"Станция HyperX")};
     }
     return true;
 }

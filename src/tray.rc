@@ -1,16 +1,16 @@
 #pragma code_page(65001)
 #include <windows.h>
 #include "tray_resources.h"
-LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 IDD_LOW_THRESHOLD DIALOGEX 0, 0, 235, 94
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Уведомление о низком заряде"
+CAPTION "Low battery alert"
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT "", IDC_THRESHOLD_DEVICE, 10, 8, 215, 20, SS_NOPREFIX
-    LTEXT "Уведомить, когда заряд ниже", -1, 10, 37, 124, 12
+    LTEXT "Notify when the battery falls below", IDC_THRESHOLD_PROMPT, 10, 37, 124, 12
     EDITTEXT IDC_THRESHOLD_VALUE, 136, 34, 32, 15, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
     LTEXT "%", -1, 171, 37, 15, 12
-    DEFPUSHBUTTON "Сохранить", IDOK, 108, 66, 58, 18
-    PUSHBUTTON "Отмена", IDCANCEL, 171, 66, 54, 18
+    DEFPUSHBUTTON "Save", IDOK, 108, 66, 58, 18
+    PUSHBUTTON "Cancel", IDCANCEL, 171, 66, 54, 18
 END
